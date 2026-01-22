@@ -1,6 +1,8 @@
+require_relative '../common/utils'
 require_relative 'settings'
 require_relative 'refbox'
 require_relative 'pointer_tool'
+require_relative 'resize_tools'
 
 module GHP_Woodsmart
   module Design
@@ -35,6 +37,17 @@ module GHP_Woodsmart
       menu.add_item('Inspect Planes (Pointer)') {
         Sketchup.active_model.select_tool(GHP_Woodsmart::Design::PointerTool.new)
       }
+      
+      # เพิ่ม Context Menu (คลิกขวา)
+      UI.add_context_menu_handler do |context_menu|
+        selection = Sketchup.active_model.selection
+        if selection.length == 1 && selection.first.is_a?(Sketchup::Group) && selection.first.name.start_with?("Ref Box")
+          context_menu.add_item("GHP: Resize Cabinet") {
+            GHP_Woodsmart::Design::ResizeTools.resize_cabinet
+          }
+        end
+      end
+      
       file_loaded(__FILE__)
     end
   end

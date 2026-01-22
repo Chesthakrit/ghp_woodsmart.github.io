@@ -28,6 +28,7 @@ module GHP_Woodsmart
         # ตรวจสอบการเปลี่ยนเป้าหมายเพื่อสั่งวาดใหม่ (Highlight)
         if face != @hovered_face
           @hovered_face = face
+          @hovered_transform = ph.transformation_at(0) # เก็บค่า Transformation ของ Group
           view.invalidate
         end
       end
@@ -44,7 +45,10 @@ module GHP_Woodsmart
         color.alpha = 0.4 
         
         view.drawing_color = color
-        points = @hovered_face.outer_loop.vertices.map(&:position)
+        
+        # แปลงพิกัดจุดจาก Local เป็น World Coordinate เพื่อให้แสดงผลตรงตำแหน่งจริง
+        t = @hovered_transform || Geom::Transformation.new
+        points = @hovered_face.outer_loop.vertices.map { |v| v.position.transform(t) }
         
         # วาดแผ่นสีและเส้นขอบ
         view.draw(GL_POLYGON, points)

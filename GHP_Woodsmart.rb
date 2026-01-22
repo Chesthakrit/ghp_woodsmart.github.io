@@ -8,7 +8,7 @@ module GHP_Woodsmart
   $LOAD_PATH.unshift(params) unless $LOAD_PATH.include?(params)
 
   unless file_loaded?(__FILE__)
-    ex = SketchupExtension.new('GHP Woodsmart', 'GHP_Woodsmart/src/design/main')
+    ex = SketchupExtension.new('GHP Woodsmart', 'GHP_Woodsmart/main')
     ex.description = 'Smart Built-in Furniture Design and Production System.'
     ex.version     = '1.0.0'
     ex.copyright   = 'GHP Woodsmart © 2026'

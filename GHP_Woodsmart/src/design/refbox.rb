@@ -40,6 +40,21 @@ module GHP_Woodsmart
         group = entities.add_group
         group.name = "Ref Box"
         
+        generate_geometry(group)
+
+        return group
+      end
+
+      # เมธอดสำหรับแก้ไขขนาดตู้เดิม (Resize)
+      def update_geometry(group)
+        # ลบข้อมูลเดิมใน Group ทิ้งทั้งหมด
+        group.entities.clear!
+        # วาดใหม่ด้วยขนาดใหม่
+        generate_geometry(group)
+      end
+
+      def generate_geometry(group)
+        
         # บันทึกค่า Width, Height, Depth ลงใน Attribute ของ Group
         GHP_Woodsmart::Utils::Attributes.set_part_data(group, {
           :width => @width,
@@ -78,8 +93,6 @@ module GHP_Woodsmart
 
         # สร้างระนาบใส (Planes)
         create_planes(group)
-
-        return group
       end
 
       def create_planes(group)
