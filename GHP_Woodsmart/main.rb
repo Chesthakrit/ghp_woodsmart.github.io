@@ -24,9 +24,20 @@ module GHP_Woodsmart
       self.show_dashboard
     }
     
+    # BOM
+    menu.add_item('Export BOM') {
+      GHP_Woodsmart::BOM.export
+    }
+    
     # Settings
     menu.add_item('Settings') {
       self.show_settings
+    }
+    
+    # Debug Tools
+    debug_menu = menu.add_submenu('Debug Tools')
+    debug_menu.add_item('Test: Create Panel with Attributes') {
+        GHP_Woodsmart::Design.create_test_panel
     }
 
     file_loaded(__FILE__)
