@@ -92,9 +92,19 @@ module GHP_Woodsmart
         def onUserText(text, view)
           return unless @state == :drag
           begin
-            # แปลงค่า Text เป็น Length (รองรับหน่วย mm, cm, m)
-            length = text.to_l
-            update_drag_by_value(length)
+            val = 0.mm
+            # ตรวจสอบว่ามีเครื่องหมาย = นำหน้าหรือไม่
+            if text.strip.start_with?('=')
+              # กรณีระบุค่าจริง (Absolute) เช่น =900
+              val = text.strip[1..-1].to_l
+            else
+              # กรณีระบุส่วนเพิ่ม (Relative) เช่น 900 (ขยายเพิ่ม 900)
+              # นำค่าเริ่มต้นมาบวกกับค่าที่พิมพ์
+              val = @drag_data[:start_val] + text.to_l
+            end
+            
+            val = 10.mm if val < 10.mm # ป้องกันไม่ให้ค่าน้อยเกินไป
+            update_drag_by_value(val)
             commit_resize
           rescue ArgumentError
             UI.beep # แจ้งเตือนถ้าใส่ค่าผิด
@@ -108,9 +118,23 @@ module GHP_Woodsmart
              view.line_width = 3
              view.draw(GL_LINE_LOOP, @hover_face_info[:points])
              
+             # วาด InputPoint ช่วยเล็ง
+             @ip.draw(view) if @ip.valid?
+             
           elsif @state == :drag && @drag_data
              # วาดกล่องพรีวิวขนาดใหม่
              draw_preview_box(view)
+             
+             # วาดเส้น Inference (Snap) แสดงการอ้างอิง
+             if @snap_point && @snap_proj_point
+               view.drawing_color = "black"
+               view.line_stipple = "_" # เส้นประ
+               view.draw(GL_LINES, @snap_point, @snap_proj_point)
+               view.line_stipple = "" # Reset
+             end
+             
+             # วาด InputPoint
+             @ip.draw(view) if @ip.valid?
           end
         end
         
@@ -179,19 +203,37 @@ module GHP_Woodsmart
             :start_point => @hover_face_info[:center]
           }
           
+          @snap_point = nil
+          @snap_proj_point = nil
+          
           Sketchup.vcb_label = @hover_face_info[:label]
           Sketchup.vcb_value = start_val
           Sketchup.status_text = "Drag to resize or type exact value."
         end
         
         def process_drag(x, y, view)
-          # คำนวณระยะทางจากการลากเมาส์บนแกน
-          ray = view.pickray(x, y)
+          # ใช้ InputPoint เพื่อรองรับการ Snap
+          target_point = nil
+          
+          if @ip.valid? && @ip.display?
+            target_point = @ip.position
+          else
+            # ถ้าไม่มีการ Snap (ลากในที่ว่าง) ให้ใช้ Ray หาจุดบนแกน
+            ray = view.pickray(x, y)
+            line_axis = [@drag_data[:start_point], @drag_data[:axis_vec]]
+            pt_on_axis, _ = Geom.closest_points(line_axis, ray)
+            target_point = pt_on_axis
+          end
+
+          # Project จุดเป้าหมายลงบนแกนการลาก
           line = [@drag_data[:start_point], @drag_data[:axis_vec]]
+          pt_on_line = target_point.project_to_line(line)
           
-          pt_on_line, _ = Geom.closest_points(line, ray)
+          # เก็บข้อมูลสำหรับวาดเส้น Inference
+          @snap_point = target_point
+          @snap_proj_point = pt_on_line
           
-          # เวกเตอร์การขยับ
+          # คำนวณระยะ Delta
           disp = pt_on_line - @drag_data[:start_point]
           delta = disp.dot(@drag_data[:axis_vec])
           
