@@ -39,6 +39,13 @@ module GHP_Woodsmart
         # สร้าง Group สำหรับเส้นโครงร่าง
         group = entities.add_group
         group.name = "Ref Box"
+        
+        # บันทึกค่า Width, Height, Depth ลงใน Attribute ของ Group
+        GHP_Woodsmart::Utils::Attributes.set_part_data(group, {
+          :width => @width,
+          :height => @height,
+          :depth => @depth
+        })
 
         # จุดยอดมุมทั้ง 8
         pt0 = [0, 0, 0]
