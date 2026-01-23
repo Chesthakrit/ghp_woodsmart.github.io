@@ -131,14 +131,21 @@ module GHP_Woodsmart
           return unless @state == :drag
           begin
             val = 0.mm
+            txt = text.strip
             # ตรวจสอบว่ามีเครื่องหมาย = นำหน้าหรือไม่
-            if text.strip.start_with?('=')
+            if txt.start_with?('=')
               # กรณีระบุค่าจริง (Absolute) เช่น =900
-              val = text.strip[1..-1].to_l
+              val = txt[1..-1].to_l
             else
-              # กรณีระบุส่วนเพิ่ม (Relative) เช่น 900 (ขยายเพิ่ม 900)
-              # นำค่าเริ่มต้นมาบวกกับค่าที่พิมพ์
-              val = @drag_data[:start_val] + text.to_l
+              # กรณีระบุระยะทาง (Distance) ให้บวก/ลบ ตามทิศทางการลาก
+              dist = txt.to_l.abs
+              current_delta = @drag_data[:current_val] - @drag_data[:start_val]
+              
+              if current_delta < -0.001.mm # กำลังหด (Shrinking)
+                val = @drag_data[:start_val] - dist
+              else # กำลังขยาย (Expanding) หรืออยู่กับที่
+                val = @drag_data[:start_val] + dist
+              end
             end
             
             val = 10.mm if val < 10.mm # ป้องกันไม่ให้ค่าน้อยเกินไป
