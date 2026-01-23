@@ -4,6 +4,7 @@ require_relative 'refbox'
 require_relative 'pointer_tool'
 require_relative 'resize_tools'
 require_relative '../ui/properties_refbox'
+require_relative 'V_panel'
 
 module GHP_Woodsmart
   module Design
@@ -34,6 +35,9 @@ module GHP_Woodsmart
       menu = ::UI.menu('Plugins').add_submenu('GHP Woodsmart')
       menu.add_item('Create Cabinet RefBox') {
         self.create_cabinet
+      }
+      menu.add_item('Create V-Panel') {
+        self.create_v_panel
       }
       menu.add_item('Inspect Planes (Pointer)') {
         Sketchup.active_model.select_tool(GHP_Woodsmart::Design::PointerTool.new)
