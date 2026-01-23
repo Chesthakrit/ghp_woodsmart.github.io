@@ -26,7 +26,7 @@ module GHP_Woodsmart
             load_current_dims
             Sketchup.status_text = "Select a face to resize along its axis."
           else
-            UI.messagebox("Please select a Ref Box first.")
+            ::UI.messagebox("Please select a Ref Box first.")
             @model.select_tool(nil)
           end
           
@@ -43,7 +43,7 @@ module GHP_Woodsmart
         def onSetCursor
           # 632 = Move Cursor, 0 = Arrow
           cursor = @state == :drag ? 632 : 0 
-          UI.set_cursor(cursor)
+          ::UI.set_cursor(cursor)
         end
 
         def deactivate(view)
@@ -107,7 +107,7 @@ module GHP_Woodsmart
             update_drag_by_value(val)
             commit_resize
           rescue ArgumentError
-            UI.beep # แจ้งเตือนถ้าใส่ค่าผิด
+            ::UI.beep # แจ้งเตือนถ้าใส่ค่าผิด
           end
         end
         

@@ -17,7 +17,7 @@ module GHP_Woodsmart
 
   # Creates menu and toolbar
   unless file_loaded?(__FILE__)
-    menu = UI.menu('Plugins').add_submenu('GHP Woodsmart')
+    menu = ::UI.menu('Plugins').add_submenu('GHP Woodsmart')
     
     # Main Dashboard
     menu.add_item('Dashboard') {

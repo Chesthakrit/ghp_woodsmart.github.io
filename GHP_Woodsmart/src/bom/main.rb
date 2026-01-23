@@ -13,7 +13,7 @@ module GHP_Woodsmart
       self.collect_parts(entities, parts)
       
       if parts.empty?
-        UI.messagebox("No parts found with GHP attributes!")
+        ::UI.messagebox("No parts found with GHP attributes!")
         return
       end
       
@@ -50,16 +50,16 @@ module GHP_Woodsmart
       end
       
       # Save File Dialog
-      path = UI.savepanel("Save BOM CSV", "c:\\", "BOM_Report.csv")
+      path = ::UI.savepanel("Save BOM CSV", "c:\\", "BOM_Report.csv")
       return unless path
       
       begin
         File.write(path, csv_string)
-        UI.messagebox("BOM Exported Successfully to:\n#{path}")
+        ::UI.messagebox("BOM Exported Successfully to:\n#{path}")
         # Optional: Open the file automatically
-        UI.openURL("file:///#{path}")
+        ::UI.openURL("file:///#{path}")
       rescue => e
-        UI.messagebox("Error saving file: #{e.message}")
+        ::UI.messagebox("Error saving file: #{e.message}")
       end
     end
 

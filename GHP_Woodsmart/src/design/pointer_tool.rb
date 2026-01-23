@@ -58,7 +58,7 @@ module GHP_Woodsmart
       end
 
       def onSetCursor
-        UI.set_cursor(@cursor_id)
+        ::UI.set_cursor(@cursor_id)
       end
 
       def onLButtonDown(flags, x, y, view)
@@ -104,7 +104,7 @@ module GHP_Woodsmart
         end
 
         # แสดงผล
-        UI.messagebox(msg) if msg != ""
+        ::UI.messagebox(msg) if msg != ""
       end
     end
   end
