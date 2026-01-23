@@ -10,21 +10,18 @@ module GHP_Woodsmart
         def activate
           @model = Sketchup.active_model
           
-          # เปิด Layer ระนาบเพื่อให้สามารถเลือกด้านได้
-          layer = @model.layers["GHP_RefBox_Planes"]
-          layer.visible = true if layer
-          
           @selection = @model.selection
-          @state = :select # สถานะ: :select (เลือกด้าน) หรือ :drag (กำลังลาก)
+          @state = :select
           @group = nil
-          @hover_face_info = nil
+          @hover_handle = nil
           @drag_data = nil
           
           # ตรวจสอบว่ามีการเลือก Ref Box อยู่หรือไม่
           if @selection.length == 1 && @selection.first.is_a?(Sketchup::Group) && @selection.first.name.start_with?("Ref Box")
             @group = @selection.first
             load_current_dims
-            Sketchup.status_text = "Select a face to resize along its axis."
+            calculate_handles
+            Sketchup.status_text = "Click and drag a handle to resize."
           else
             ::UI.messagebox("Please select a Ref Box first.")
             @model.select_tool(nil)
@@ -39,6 +36,33 @@ module GHP_Woodsmart
           @h = data[:height].to_f
           @d = data[:depth].to_f
         end
+        
+        def calculate_handles
+           t = @group.transformation
+           
+           # คำนวณจุดกึ่งกลางของแต่ละด้าน (Local -> World)
+           # Right (Width +)
+           pt_r = Geom::Point3d.new(@w, @d/2.0, @h/2.0).transform(t)
+           # Left (Width -)
+           pt_l = Geom::Point3d.new(0, @d/2.0, @h/2.0).transform(t)
+           # Back (Depth +)
+           pt_b = Geom::Point3d.new(@w/2.0, @d, @h/2.0).transform(t)
+           # Front (Depth -)
+           pt_f = Geom::Point3d.new(@w/2.0, 0, @h/2.0).transform(t)
+           # Top (Height +)
+           pt_t = Geom::Point3d.new(@w/2.0, @d/2.0, @h).transform(t)
+           # Bottom (Height -)
+           pt_bt = Geom::Point3d.new(@w/2.0, @d/2.0, 0).transform(t)
+           
+           @handles = [
+             { :pt => pt_r, :vec => t.xaxis, :axis_type => :width, :side => :right, :color => "red" },
+             { :pt => pt_l, :vec => t.xaxis.reverse, :axis_type => :width, :side => :left, :color => "red" },
+             { :pt => pt_b, :vec => t.yaxis, :axis_type => :depth, :side => :back, :color => "green" },
+             { :pt => pt_f, :vec => t.yaxis.reverse, :axis_type => :depth, :side => :front, :color => "green" },
+             { :pt => pt_t, :vec => t.zaxis, :axis_type => :height, :side => :top, :color => "blue" },
+             { :pt => pt_bt, :vec => t.zaxis.reverse, :axis_type => :height, :side => :bottom, :color => "blue" }
+           ]
+        end
 
         def onSetCursor
           # 632 = Move Cursor, 0 = Arrow
@@ -47,10 +71,6 @@ module GHP_Woodsmart
         end
 
         def deactivate(view)
-          # ปิด Layer ระนาบกลับไปซ่อนเหมือนเดิม
-          layer = @model.layers["GHP_RefBox_Planes"]
-          layer.visible = false if layer
-          
           view.invalidate
         end
         
@@ -58,15 +78,33 @@ module GHP_Woodsmart
           @ip.pick(view, x, y)
           
           if @state == :select
-            detect_hover_face(x, y, view)
+            pick_handle(x, y, view)
           elsif @state == :drag
             process_drag(x, y, view)
           end
           view.invalidate
         end
         
+        def pick_handle(x, y, view)
+          @hover_handle = nil
+          # ตรวจสอบระยะห่างเมาส์กับจุด Handle (Screen Space)
+          @handles.each do |h|
+            screen_pt = view.screen_coords(h[:pt])
+            if screen_pt.distance([x, y, 0]) < 15 # ระยะ 15 pixels
+              @hover_handle = h
+              break
+            end
+          end
+          
+          if @hover_handle
+             Sketchup.status_text = "Resize #{@hover_handle[:axis_type].to_s.capitalize} (#{@hover_handle[:side]})"
+          else
+             Sketchup.status_text = "Click and drag a handle to resize."
+          end
+        end
+        
         def onLButtonDown(flags, x, y, view)
-          if @state == :select && @hover_face_info
+          if @state == :select && @hover_handle
             start_drag(x, y, view)
           elsif @state == :drag
             commit_resize
@@ -77,7 +115,7 @@ module GHP_Woodsmart
           if @state == :drag
             @state = :select
             @drag_data = nil
-            Sketchup.status_text = "Select a face to resize along its axis."
+            Sketchup.status_text = "Click and drag a handle to resize."
             view.invalidate
           else
             @model.select_tool(nil)
@@ -112,18 +150,15 @@ module GHP_Woodsmart
         end
         
         def draw(view)
-          if @state == :select && @hover_face_info
-             # ไฮไลท์ด้านที่เมาส์ชี้
-             view.drawing_color = "orange"
-             view.line_width = 3
-             view.draw(GL_LINE_LOOP, @hover_face_info[:points])
-             
-             # วาด InputPoint ช่วยเล็ง
-             @ip.draw(view) if @ip.valid?
+          if @state == :select
+             draw_handles(view)
              
           elsif @state == :drag && @drag_data
              # วาดกล่องพรีวิวขนาดใหม่
              draw_preview_box(view)
+             
+             # วาด Handle ที่กำลังลาก
+             draw_handle(@hover_handle, view, true)
              
              # วาดเส้น Inference (Snap) แสดงการอ้างอิง
              if @snap_point && @snap_proj_point
@@ -138,75 +173,64 @@ module GHP_Woodsmart
           end
         end
         
-        private
-        
-        def detect_hover_face(x, y, view)
-          ph = view.pick_helper
-          ph.do_pick(x, y)
-          face = ph.picked_face
+        def draw_handles(view)
+          # วาดเส้นเชื่อมระหว่างจุด (แกน)
+          view.line_width = 1
+          view.line_stipple = ""
           
-          @hover_face_info = nil
-          return unless face
-          
-          # ตรวจสอบว่าเป็น Face ของ Group ที่เราเลือกหรือไม่
-          path = ph.path_at(0)
-          return unless path.include?(@group)
-          
-          # แปลง Normal เป็น World Coordinate เพื่อเช็คทิศทาง
-          t = @group.transformation
-          normal = face.normal.transform(t)
-          
-          info = {}
-          
-          # ตรวจสอบแกน (X, Y, Z)
-          if normal.parallel?([1, 0, 0])
-            info[:axis] = :width
-            info[:side] = normal.dot([1,0,0]) > 0 ? :right : :left # ขวา หรือ ซ้าย
-            info[:label] = "Width (Red X)"
-          elsif normal.parallel?([0, 1, 0])
-            info[:axis] = :depth
-            info[:side] = normal.dot([0,1,0]) > 0 ? :back : :front # หลัง หรือ หน้า (ตามแกน Y)
-            info[:label] = "Depth (Green Y)"
-          elsif normal.parallel?([0, 0, 1])
-            info[:axis] = :height
-            info[:side] = normal.dot([0,0,1]) > 0 ? :top : :bottom # บน หรือ ล่าง
-            info[:label] = "Height (Blue Z)"
-          else
-            return # ไม่ใช่ระนาบหลัก
+          # คู่แกน: 0-1 (Width), 2-3 (Depth), 4-5 (Height)
+          pairs = [[0,1], [2,3], [4,5]]
+          pairs.each do |i, j|
+            pt1 = @handles[i][:pt]
+            pt2 = @handles[j][:pt]
+            color = @handles[i][:color]
+            
+            view.drawing_color = color
+            view.draw(GL_LINES, pt1, pt2)
           end
-          
-          # เก็บจุดสำหรับวาดไฮไลท์
-          points = face.outer_loop.vertices.map { |v| v.position.transform(t) }
-          info[:points] = points
-          info[:center] = face.bounds.center.transform(t)
-          
-          @hover_face_info = info
+
+          @handles.each do |h|
+            is_hover = (@hover_handle == h)
+            draw_handle(h, view, is_hover)
+          end
         end
+        
+        def draw_handle(h, view, is_hover)
+          pt = h[:pt]
+          color = is_hover ? "yellow" : h[:color]
+          
+          view.drawing_color = color
+          view.line_width = 3
+          
+          # วาดจุดสี่เหลี่ยมทึบ
+          view.draw_points(pt, 8, 2, color)
+        end
+        
+        private
         
         def start_drag(x, y, view)
           @state = :drag
           
-          # กำหนดเวกเตอร์แกนที่จะลาก
-          axis_vec = nil
-          case @hover_face_info[:axis]
-          when :width then axis_vec = @group.transformation.xaxis
-          when :depth then axis_vec = @group.transformation.yaxis
-          when :height then axis_vec = @group.transformation.zaxis
-          end
+          # ใช้ Vector ของ Handle เป็นแกนการลาก
+          axis_vec = @hover_handle[:vec]
           
-          start_val = (@hover_face_info[:axis] == :width ? @w : (@hover_face_info[:axis] == :height ? @h : @d))
+          start_val = case @hover_handle[:axis_type]
+                      when :width then @w
+                      when :height then @h
+                      when :depth then @d
+                      end
           
           @drag_data = {
             :axis_vec => axis_vec,
             :start_val => start_val,
             :current_val => start_val,
-            :start_point => @hover_face_info[:center]
+            :start_point => @hover_handle[:pt]
           }
           
           @snap_point = nil
           @snap_proj_point = nil
           
-          Sketchup.vcb_label = @hover_face_info[:label]
+          Sketchup.vcb_label = @hover_handle[:axis_type].to_s.capitalize
           Sketchup.vcb_value = start_val
           Sketchup.status_text = "Drag to resize or type exact value."
         end
@@ -235,12 +259,12 @@ module GHP_Woodsmart
           
           # คำนวณระยะ Delta
           disp = pt_on_line - @drag_data[:start_point]
+          # Project ลงบนแกน Handle (ซึ่งชี้ออกด้านนอกเสมอ)
           delta = disp.dot(@drag_data[:axis_vec])
           
-          # ถ้าลากด้านที่เป็นลบ (ซ้าย/หน้า/ล่าง) ทิศทางจะตรงข้าม
-          if [:left, :front, :bottom].include?(@hover_face_info[:side])
-            delta = -delta
-          end
+          # ไม่ต้องกลับเครื่องหมาย เพราะ Handle Vector ชี้ออกด้านนอก
+          # ถ้าลากออก (ขยาย) dot product เป็นบวก -> ค่าเพิ่มขึ้น
+          # ถ้าลากเข้า (หด) dot product เป็นลบ -> ค่าลดลง
           
           new_val = @drag_data[:start_val] + delta
           new_val = 10.mm if new_val < 10.mm # กันไม่ให้เล็กเกินไป
@@ -258,7 +282,7 @@ module GHP_Woodsmart
           w, h, d = @w, @h, @d
           
           # อัปเดตขนาดด้านที่กำลังลาก
-          case @hover_face_info[:axis]
+          case @hover_handle[:axis_type]
           when :width then w = @drag_data[:current_val]
           when :height then h = @drag_data[:current_val]
           when :depth then d = @drag_data[:current_val]
@@ -275,14 +299,11 @@ module GHP_Woodsmart
           
           # ถ้าลากด้านลบ (ซ้าย/หน้า/ล่าง) ต้องขยับจุด Origin ของการวาดพรีวิวถอยหลัง
           shift_vec = Geom::Vector3d.new(0,0,0)
-          if [:left, :front, :bottom].include?(@hover_face_info[:side])
+          if [:left, :front, :bottom].include?(@hover_handle[:side])
              diff = @drag_data[:current_val] - @drag_data[:start_val]
-             axis = @drag_data[:axis_vec]
-             # ขยับ Origin ไปในทิศตรงข้ามกับแกน เท่ากับส่วนต่างที่เพิ่มขึ้น
-             shift_vec = axis.normalize
-             shift_vec.length = diff.abs
-             shift_vec.reverse! if diff > 0 # ถ้าขยาย ให้ถอยหลัง
-             # ถ้าหด (diff < 0) ให้เดินหน้า (ไม่ต้อง reverse เพราะ axis เป็นบวกอยู่แล้ว)
+             # Shift Origin ไปตามทิศทางของ Handle Vector ด้วยระยะ diff
+             shift_vec = @hover_handle[:vec].clone
+             shift_vec.length = diff
           end
           
           pts.map! { |p| 
@@ -309,7 +330,7 @@ module GHP_Woodsmart
           new_w, new_h, new_d = @w, @h, @d
           diff = @drag_data[:current_val] - @drag_data[:start_val]
           
-          case @hover_face_info[:axis]
+          case @hover_handle[:axis_type]
           when :width then new_w = @drag_data[:current_val]
           when :height then new_h = @drag_data[:current_val]
           when :depth then new_d = @drag_data[:current_val]
@@ -317,13 +338,9 @@ module GHP_Woodsmart
           
           # คำนวณการย้ายตำแหน่ง Group (กรณีขยายด้านซ้าย/หน้า/ล่าง)
           shift_vec = nil
-          if [:left, :front, :bottom].include?(@hover_face_info[:side]) && diff.abs > 0.001.mm
-             axis = @drag_data[:axis_vec]
-             shift_vec = axis.normalize
-             shift_vec.length = diff.abs
-             # ถ้าขยาย (diff > 0) ต้องย้าย Group ถอยหลัง (Reverse Axis)
-             # ถ้าหด (diff < 0) ต้องย้าย Group เดินหน้า (Forward Axis)
-             shift_vec.reverse! if diff > 0
+          if [:left, :front, :bottom].include?(@hover_handle[:side]) && diff.abs > 0.001.mm
+             shift_vec = @hover_handle[:vec].clone
+             shift_vec.length = diff
           end
           
           @model.start_operation('Resize Cabinet', true)
@@ -344,7 +361,8 @@ module GHP_Woodsmart
           @state = :select
           @drag_data = nil
           load_current_dims # โหลดค่าใหม่เพื่อเตรียมทำต่อ
-          Sketchup.status_text = "Select a face to resize along its axis."
+          calculate_handles # คำนวณตำแหน่ง Handle ใหม่
+          Sketchup.status_text = "Click and drag a handle to resize."
         end
       end
     end
